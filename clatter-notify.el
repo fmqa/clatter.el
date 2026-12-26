@@ -59,6 +59,16 @@ Example: (\"Libera.Chat\" \"OFTC\")"
                  (repeat (string :tag "Network")))
   :group 'clatter)
 
+(defcustom clatter-notify-on-wallops t
+  "Send notification for server-wide WALLOPS messages.
+If t, notify on all networks.
+If a list of network names, notify only for those networks.
+Example: (\"Libera.Chat\" \"OFTC\")"
+  :type '(choice (const :tag "Never" nil)
+                 (const :tag "All networks" t)
+                 (repeat (string :tag "Network")))
+  :group 'clatter)
+
 (defcustom clatter-notify-on-keyword t
   "Send notification when a keyword from `clatter-notify-keywords' matches."
   :type 'boolean
@@ -206,6 +216,14 @@ SCHEDULE is (START-HOUR . END-HOUR) or nil (always active)."
    ((listp clatter-notify-on-notice)
     (cl-some (lambda (net) (string-equal network net))
              clatter-notify-on-notice))))
+
+(defun clatter-notify--wallops-enabled-p (network)
+  "Return non-nil if WALLOPS notifications are enabled for NETWORK."
+  (cond
+   ((eq clatter-notify-on-wallops t) t)
+   ((listp clatter-notify-on-wallops)
+    (cl-some (lambda (net) (string-equal network net))
+             clatter-notify-on-wallops))))
 
 ;; --- Rate limiting ---
 
@@ -494,6 +512,19 @@ Only notices from the server (no user or host in SENDER) qualify."
                  (clatter-notify--rate-ok-p (format "notice:%s" network)))
         (clatter-notify--send (format "NOTICE on %s" network) text buf)))))
 
+(defun clatter-notify--on-wallops (conn text)
+  "Notify for a server-wide WALLOPS TEXT on CONN."
+  (let* ((network (clatter-connection-network-id conn))
+         (buf (clatter-get-server-buffer network))
+         (is-current (and buf
+                          (eq buf (window-buffer (selected-window)))
+                          (frame-focus-state (window-frame (selected-window))))))
+    (when (and clatter-notify-enabled
+               (clatter-notify--wallops-enabled-p network)
+               (not (and is-current (not clatter-notify-current-buffer)))
+               (clatter-notify--rate-ok-p (format "wallops:%s" network)))
+      (clatter-notify--send (format "WALLOPS on %s" network) text buf))))
+
 ;; --- Interactive commands ---
 
 (defun clatter-notify-toggle ()
@@ -582,6 +613,7 @@ is in the muted channels list."
   (add-hook 'clatter-action-hook #'clatter-notify--on-action)
   (add-hook 'clatter-invite-hook #'clatter-notify--on-invite)
   (add-hook 'clatter-notice-hook #'clatter-notify--on-notice)
+  (add-hook 'clatter-wallops-hook #'clatter-notify--on-wallops)
   (when (called-interactively-p 'interactive)
     (message "[clatter-notify] Notification hooks enabled")))
 
@@ -592,6 +624,7 @@ is in the muted channels list."
   (remove-hook 'clatter-action-hook #'clatter-notify--on-action)
   (remove-hook 'clatter-invite-hook #'clatter-notify--on-invite)
   (remove-hook 'clatter-notice-hook #'clatter-notify--on-notice)
+  (remove-hook 'clatter-wallops-hook #'clatter-notify--on-wallops)
   (message "[clatter-notify] Notification hooks disabled"))
 
 ;; Enabled by `clatter-setup' when `clatter-notify-enabled' is non-nil,
