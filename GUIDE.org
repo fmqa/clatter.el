@@ -826,6 +826,8 @@ legitimate second client.
 | =clatter-fill-column=                | =80=            | Wrap column; =auto= derives it from the window, =nil= disables   |
 | =clatter-fill-collapse-spaces=       | =nil=           | When =t=, collapse runs of spaces to one during message wrapping |
 | =clatter-sender-format=              | ="<%nick>"=     | Sender prefix; =%nick= is the nickname                           |
+| =clatter-sender-format-notice=       | ="-%nick-"=     | Sender prefix on NOTICE lines                                   |
+| =clatter-action-indicator=           | ="*"=           | Symbol in the nick column for action (/me) lines                 |
 | =clatter-nick-column-width=          | =20=            | Width of the right-aligned nick column                           |
 | =clatter-nick-column-truncate=       | =nil=           | When =t=, clip nicks longer than the column to =<nick…>=         |
 | =clatter-buffer-max-lines=           | =10000=         | Truncate a buffer past this many lines                           |
@@ -835,7 +837,9 @@ legitimate second client.
 | =clatter-prompt-format=              | ="%t> "=        | =%t= target, =%n= nick, =%N= network, =%a= away; or a function   |
 | =clatter-prompt-alignment=           | =nil=           | =right= aligns the prompt with the nick column                   |
 | =clatter-away-indicator=             | ="@"=           | Marker appended to your nick while away                          |
-| =clatter-bot-label=                  | ="[bot]"=       | Label on messages from nicks with bot mode                       |
+| =clatter-bot-sender-format=          | ="«%nick»"=     | Sender prefix on messages from bots                              |
+| =clatter-bot-sender-format-notice=   | ="=%nick="=     | Sender prefix on NOTICE lines from bots                          |
+| =clatter-bot-action-indicator=       | ="⧆"=           | Nick-column symbol for action (/me) lines from bots              |
 || =clatter-display-on-join=            | =nil=           | Show the channel buffer when you join                            |
 || =clatter-display-on-welcome=         | =nil=           | Show the server buffer after the welcome numeric                 |
 | =clatter-receive-query-display=      | ='bury=         | Incoming DM buffers: =bury=, =buffer= or =pop=                   |
@@ -864,15 +868,31 @@ of one line each:
 
 *** Sender prefix format
 
-=clatter-sender-format= shapes the prefix on regular messages.  =%nick= is
+=clatter-sender-format= shapes the prefix on regular messages, and
+=clatter-sender-format-notice= shapes the prefix on NOTICE lines.  =%nick= is
 replaced by the sender's nickname:
 
 #+begin_src elisp
-(setq clatter-sender-format "[%nick]")  ;; [alice] hey
-(setq clatter-sender-format "%nick:")   ;; alice: hey
+(setq clatter-sender-format "%nick:")     ;; alice: hey
+(setq clatter-sender-format-notice "[%nick]") ;; [alice] notice text
 #+end_src
 
-Actions (=* alice waves=) and notices (=-alice-=) keep their own prefixes.
+Actions (=* alice waves=) show the =clatter-action-indicator= symbol in the
+nick column; the nick and the text stay in the message column:
+
+#+begin_src elisp
+(setq clatter-action-indicator "✻") ;; ✻ alice waves
+#+end_src
+
+Senders carrying the bot tag get dedicated variants instead: the
+=clatter-bot-sender-format= (default =«%nick»=) and
+=clatter-bot-sender-format-notice= (default ==%nick==) prefixes, and the
+=clatter-bot-action-indicator= (default =⧆=) symbol in the nick column:
+
+#+begin_src elisp
+(setq clatter-bot-sender-format "«%nick»") ;; «alice» hey
+#+end_src
+
 Truncation under =clatter-nick-column-truncate= keeps whatever delimiters the
 format supplies, so a long nick becomes =[longnic…]= or =longnic…:=.
 

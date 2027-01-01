@@ -4142,7 +4142,178 @@ previous message's text properties there used to raise
                    "longn…:")))
   ;; notice form is unaffected
   (should (equal (clatter--truncate-nick-column "-longnickname-" 8)
-                 "-long…-")))
+                 "-long…-"))
+  (should (equal (clatter--format-sender "alice" clatter-sender-format-notice)
+                 "-alice-"))
+  ;; `clatter-sender-format-notice' shapes notice prefixes and truncation
+  (let ((clatter-sender-format-notice "[%nick]"))
+    (should (equal (clatter--format-sender "alice" clatter-sender-format-notice)
+                   "[alice]"))
+    (should (equal (clatter--truncate-nick-column "[longnickname]" 8 "[%nick]")
+                   "[long…]"))))
+
+(ert-deftest clatter-sender-format-notice-shapes-notice-prefix ()
+  "`clatter-sender-format-notice' shapes the prefix on NOTICE lines."
+  (let ((conn (clatter-test-make-connection "testnet" "me")))
+    (unwind-protect
+        (clatter-test--with-grouping-buffer 'newest-first conn
+          (clatter-insert-notice (current-buffer) "alice" "a note" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "a note")))
+            (should bol)
+            (should (string-match-p "\\` *-alice- a note"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          (let ((clatter-sender-format-notice "<%nick> notice:"))
+            (clatter-insert-notice (current-buffer) "bob" "another" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "another")))
+              (should bol)
+              (should (string-match-p "\\` *<bob> notice: another"
+                                      (save-excursion
+                                        (goto-char bol)
+                                        (buffer-substring-no-properties
+                                         bol (line-end-position))))))))
+      (remhash "testnet" clatter-connections))))
+
+(ert-deftest clatter-action-indicator-shapes-action-prefix ()
+  "`clatter-action-indicator' shapes the symbol in the nick column of action lines."
+  (let ((conn (clatter-test-make-connection "testnet" "me")))
+    (unwind-protect
+        (clatter-test--with-grouping-buffer 'newest-first conn
+          (clatter-insert-action (current-buffer) "alice" "waves" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "waves")))
+            (should bol)
+            ;; the indicator sits alone in the nick column; the nick and
+            ;; text stay in the message column
+            (should (string-match-p "\\` *\\* alice waves"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position)))))
+            (let ((star (save-excursion
+                          (goto-char bol)
+                          (1- (re-search-forward "\\*" nil t)))))
+              (should (equal (get-text-property star 'face) 'clatter-action)))
+            (let ((nick (save-excursion
+                           (goto-char bol)
+                           (search-forward "alice" nil t))))
+              (should (equal (get-text-property nick 'face) 'clatter-action))))
+          (let ((clatter-action-indicator "✻"))
+            (clatter-insert-action (current-buffer) "bob" "waves back" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "waves back")))
+              (should bol)
+              (should (string-match-p "\\` *✻ bob waves back"
+                                      (save-excursion
+                                        (goto-char bol)
+                                        (buffer-substring-no-properties
+                                         bol (line-end-position)))))))
+          (let ((clatter-action-indicator nil))
+            (clatter-insert-action (current-buffer) "carol" "nods" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "nods"))
+                  line)
+              (should bol)
+              (setq line (save-excursion
+                           (goto-char bol)
+                           (buffer-substring-no-properties
+                            bol (line-end-position))))
+              ;; no indicator: an empty (padded) nick column, then nick and text
+              (should (string-match-p "\\` *carol nods" line))
+              (should-not (string-match-p "\\*" line)))))
+      (remhash "testnet" clatter-connections))))
+
+(ert-deftest clatter-bot-formats-shape-bot-lines ()
+  "Bot-tagged senders use the bot sender formats and action indicator."
+  (let ((conn (clatter-test-make-connection "testnet" "me")))
+    (unwind-protect
+        (clatter-test--with-grouping-buffer 'newest-first conn
+          ;; regular senders keep the normal formats
+          (clatter-insert-privmsg (current-buffer) "alice" "hello" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "hello")))
+            (should bol)
+            (should (string-match-p "\\` *<alice> hello"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          ;; a bot PRIVMSG uses `clatter-bot-sender-format'
+          (clatter-insert-privmsg (current-buffer)
+                                  (propertize "botnick" 'clatter-bot t)
+                                  "bot msg" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "bot msg")))
+            (should bol)
+            (should (string-match-p "\\` *«botnick» bot msg"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          ;; a bot NOTICE uses `clatter-bot-sender-format-notice'
+          (clatter-insert-notice (current-buffer)
+                                 (propertize "botnick" 'clatter-bot t)
+                                 "bot note" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "bot note")))
+            (should bol)
+            (should (string-match-p "\\` *=botnick= bot note"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          ;; a bot action uses the bot indicator in the nick column;
+          ;; the message column keeps the plain nick
+          (clatter-insert-action (current-buffer)
+                                 (propertize "botnick" 'clatter-bot t)
+                                 "waves" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "waves")))
+            (should bol)
+            (should (string-match-p "\\` *⧆ botnick waves"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          ;; a non-bot action keeps the regular indicator and bare nick
+          (clatter-insert-action (current-buffer) "bob" "waves back" conn)
+          (let ((bol (clatter-test--find-line-bol (current-buffer) "waves back")))
+            (should bol)
+            (should (string-match-p "\\` *\\* bob waves back"
+                                    (save-excursion
+                                      (goto-char bol)
+                                      (buffer-substring-no-properties
+                                       bol (line-end-position))))))
+          ;; custom bot variants are honored
+          (let ((clatter-bot-sender-format "(%nick)")
+                (clatter-bot-sender-format-notice "~%nick~")
+                (clatter-bot-action-indicator "✚"))
+            (clatter-insert-privmsg (current-buffer)
+                                    (propertize "botnick" 'clatter-bot t)
+                                    "custom bot" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "custom bot")))
+              (should bol)
+              (should (string-match-p "\\` *(botnick) custom bot"
+                                      (save-excursion
+                                        (goto-char bol)
+                                        (buffer-substring-no-properties
+                                         bol (line-end-position))))))
+            (clatter-insert-notice (current-buffer)
+                                   (propertize "botnick" 'clatter-bot t)
+                                   "custom note" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "custom note")))
+              (should bol)
+              (should (string-match-p "\\` *~botnick~ custom note"
+                                      (save-excursion
+                                        (goto-char bol)
+                                        (buffer-substring-no-properties
+                                         bol (line-end-position))))))
+            (clatter-insert-action (current-buffer)
+                                   (propertize "botnick" 'clatter-bot t)
+                                   "custom action" conn)
+            (let ((bol (clatter-test--find-line-bol (current-buffer) "custom action")))
+              (should bol)
+              (should (string-match-p "\\` *✚ botnick custom action"
+                                      (save-excursion
+                                        (goto-char bol)
+                                        (buffer-substring-no-properties
+                                         bol (line-end-position))))))))
+      (remhash "testnet" clatter-connections))))
 
 (ert-deftest clatter-refresh-prompt-repeated-keeps-single-prompt ()
   "Repeated prompt refreshes replace the prompt instead of duplicating it.

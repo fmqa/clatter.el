@@ -114,22 +114,33 @@ timestamp side.")
   "Face for muted reactions."
   :group 'clatter)
 
-(defface clatter-bot-label-face
-  '((t :inherit font-lock-preprocessor-face))
-  "Face used for the bot label."
-  :group 'clatter)
-
-;; --- Bot label ---
-
-(defcustom clatter-bot-label "[bot]"
-  "Label added to messages to messages sent by bots."
-  :type 'string
-  :group 'clatter)
-
 ;; --- Away indicator ---
 
 (defcustom clatter-away-indicator "@"
   "Indicator appended to nick to indicate we are away."
+  :type '(choice (const :tag "No indicator" nil)
+                 (string :tag "Indicator"))
+  :group 'clatter)
+
+;; --- Action indicator ---
+
+(defcustom clatter-action-indicator "*"
+  "Symbol shown in the nick column of action (/me) lines.
+The sender's nick and the message text stay in the message column, so
+the default \"*\" renders `* alice waves'; \"✻\" renders
+`✻ alice waves'.  The value is inserted verbatim: unlike
+`clatter-sender-format', no substitution takes place.
+Bot-tagged senders use `clatter-bot-action-indicator' instead."
+  :type '(choice (const :tag "No indicator" nil)
+                 (string :tag "Indicator"))
+  :group 'clatter)
+
+(defcustom clatter-bot-action-indicator "⧆"
+  "Symbol shown in the nick column of action (/me) lines sent by bots.
+Variant of `clatter-action-indicator' used when the sender carries the
+bot tag: the default \"⧆\" renders a bot action `⧆ alice waves'.
+The value is inserted verbatim: unlike `clatter-sender-format', no
+substitution takes place."
   :type '(choice (const :tag "No indicator" nil)
                  (string :tag "Indicator"))
   :group 'clatter)
@@ -475,22 +486,23 @@ Other characters use their `char-width'."
       (setq w (+ w (if (= c ?…) 2 (char-width c)))))
     w))
 
-(defun clatter--format-sender (sender)
-  "Render SENDER through `clatter-sender-format', replacing `%nick'."
-  (replace-regexp-in-string "%nick" sender clatter-sender-format t t))
+(defun clatter--format-sender (sender &optional format)
+  "Render SENDER through FORMAT, replacing `%nick'.
+FORMAT defaults to `clatter-sender-format'."
+  (replace-regexp-in-string "%nick" sender (or format clatter-sender-format) t t))
 
-(defun clatter--truncate-nick-column (nick-str width)
+(defun clatter--truncate-nick-column (nick-str width &optional format)
   "Truncate NICK-STR for the nick column, fitting within WIDTH display cols.
-A nick wrapped by `clatter-sender-format', or a `-nick-' notice form,
-keeps its delimiters and signals the cut with an ellipsis (`…'), so a
-long nick becomes e.g. `<longnic…>'.  The body is trimmed so the
-result's display width (counting `…' as two cells, see
+A nick wrapped by FORMAT (defaulting to `clatter-sender-format'), or a
+`-nick-' notice form, keeps its delimiters and signals the cut with an
+ellipsis (`…'), so a long nick becomes e.g. `<longnic…>'.  The body is
+trimmed so the result's display width (counting `…' as two cells, see
 `clatter--nick-column-display-width') is WIDTH, which makes the closing
 delimiter line up with the delimiters of shorter nicks in fonts that
 render the ellipsis wide.  Any other shape is clipped to WIDTH display
 cols."
   (save-match-data
-    (let* ((parts (split-string clatter-sender-format "%nick"))
+    (let* ((parts (split-string (or format clatter-sender-format) "%nick"))
            (pre (or (car parts) ""))
            (post (or (cadr parts) ""))
            ;; delimiters + the double-width ellipsis
@@ -509,9 +521,11 @@ cols."
         (concat "-" (substring (match-string 1 nick-str) 0 (- width 4)) "…-"))
        (t (substring nick-str 0 (1- width)))))))
 
-(defun clatter--format-nick-column (nick-str &optional face sender)
+(defun clatter--format-nick-column (nick-str &optional face sender format)
   "Right-align NICK-STR within `clatter-nick-column-width'.
 Apply FACE and set clatter-sender property to SENDER if provided.
+FORMAT is the sender-format string NICK-STR was built from, used for
+delimiter-aware truncation.
 
 When `clatter-nick-column-truncate' is non-nil, NICK-STR longer than
 the column width is truncated to fit (preserving the `<...>' or
@@ -523,7 +537,7 @@ neighbors."
          padded)
     (when (and clatter-nick-column-truncate
                (> (clatter--nick-column-display-width nick-text) width))
-      (setq nick-text (clatter--truncate-nick-column nick-text width)))
+      (setq nick-text (clatter--truncate-nick-column nick-text width format)))
     (let ((pad (max 0 (- width
                          (clatter--nick-column-display-width nick-text)))))
       (when face
@@ -1175,9 +1189,14 @@ network/target for jump-back)."
          (reply-context (when reply-to
                           (clatter--find-message-by-msgid buffer reply-to)))
          (hl-text (clatter-hl-format-text text buffer conn))
-         (bot-tag (if (get-text-property 0 'clatter-bot sender)
-                      (propertize clatter-bot-label 'face 'clatter-bot-label-face) ""))
-         (bot-tag-delim (if (string-empty-p bot-tag) "" " "))
+         ;; A bot-tagged sender gets the bot variants of the sender
+         ;; formats and the action indicator.
+         (bot-p (get-text-property 0 'clatter-bot sender))
+         (sender-format (if bot-p clatter-bot-sender-format))
+         (notice-format (if bot-p clatter-bot-sender-format-notice
+                           clatter-sender-format-notice))
+         (action-indicator (if bot-p clatter-bot-action-indicator
+                               clatter-action-indicator))
          ;; Only PRIVMSG lines can be grouped onto the previous message's
          ;; nick; actions and notices always show their own prefix and
          ;; break any open burst.
@@ -1202,16 +1221,15 @@ network/target for jump-back)."
                  (cond
                   ((eq 'action msg-type)
                    (clatter--format-nick-column
-                    "*" 'clatter-action sender))
+                    (or action-indicator "") 'clatter-action sender))
                   ((eq 'notice msg-type)
                    (clatter--format-nick-column
-                    (concat (format "-%s-" sender) bot-tag-delim bot-tag)
-                    'clatter-notice))
+                    (clatter--format-sender sender notice-format)
+                    'clatter-notice nil notice-format))
                   (t
                    (clatter--format-nick-column
-                    (concat (clatter--format-sender sender)
-                            bot-tag-delim bot-tag)
-                    nick-face sender)))))
+                    (clatter--format-sender sender sender-format)
+                    nick-face sender sender-format)))))
             (if grouped-p
                 (propertize
                  column
@@ -1236,8 +1254,13 @@ network/target for jump-back)."
                               (preview (if (> (length ref-text-formatted) 60)
                                            (concat (substring ref-text-formatted 0 57) "...")
                                          ref-text-formatted))
+                              (ref-bot-p (get-text-property 0 'clatter-bot ref-sender))
                               (front-nick (if (eq 'action ref-msg-type)
-                                              (format "* %s" ref-sender)
+                                              (format "%s %s"
+                                                      (if ref-bot-p
+                                                          clatter-bot-action-indicator
+                                                        clatter-action-indicator)
+                                                      ref-sender)
                                             (format "%s:" ref-sender)))
                               (front (propertize (format "↳ %s " front-nick) 'face 'font-lock-doc-face)))
                          (add-face-text-property 0 (length preview) 'font-lock-doc-face nil preview)
@@ -1257,7 +1280,7 @@ network/target for jump-back)."
          (formatted
           (cond
            ((eq 'action msg-type)
-            (let ((formatted-sender (concat sender " " bot-tag bot-tag-delim)))
+            (let ((formatted-sender (concat sender " ")))
               (add-face-text-property 0 (length formatted-sender) 'clatter-action nil formatted-sender)
               (concat (or reply-line "") nick-col " " formatted-sender msg-text)))
            (t
