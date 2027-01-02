@@ -381,9 +381,12 @@ Returns a symbol indicating the reason: mention, dm, keyword, or nil."
                                    "#&!")))
            (is-channel (and target (seq-contains-p channel-prefixes (aref target 0))))
            (is-dm (not is-channel))
+           (channel-context (get-text-property 0 'clatter-channel-context text))
            (buf (clatter-get-buffer
                  (clatter-connection-network-id conn)
-                 (if is-dm sender-nick target)))
+                 (cond (channel-context channel-context)
+                       (is-dm sender-nick)
+                       (t target))))
            (is-current (and buf (eq buf (window-buffer (selected-window)))
                             (frame-focus-state (window-frame (selected-window)))))
            (is-muted-channel (and is-channel
@@ -455,13 +458,16 @@ Returns a symbol indicating the reason: mention, dm, keyword, or nil."
                                      "#&!")))
              (is-channel (and target (seq-contains-p channel-prefixes (aref target 0))))
              (sender-nick (clatter-prefix-nick sender))
+             (channel-context (get-text-property 0 'clatter-channel-context text))
              (source (if is-channel target sender-nick)))
         (when (clatter-notify--rate-ok-p source)
           (clatter-notify--send
            (clatter-notify--format-title reason sender-nick target)
            text
            (clatter-get-buffer (clatter-connection-network-id conn)
-                               (if is-channel target sender-nick))))))))
+                               (cond (channel-context channel-context)
+                                     (is-channel target)
+                                     (t sender-nick)))))))))
 
 (defun clatter-notify--on-action (conn sender target text &optional server-time)
   "Notify for SENDER's ACTION TEXT to TARGET on CONN."
@@ -472,13 +478,16 @@ Returns a symbol indicating the reason: mention, dm, keyword, or nil."
                                      "#&!")))
              (is-channel (and target (seq-contains-p channel-prefixes (aref target 0))))
              (sender-nick (clatter-prefix-nick sender))
+             (channel-context (get-text-property 0 'clatter-channel-context text))
              (source (if is-channel target sender-nick)))
         (when (clatter-notify--rate-ok-p source)
           (clatter-notify--send
            (clatter-notify--format-title reason sender-nick target)
            (format "* %s" text)
            (clatter-get-buffer (clatter-connection-network-id conn)
-                               (if is-channel target sender-nick))))))))
+                               (cond (channel-context channel-context)
+                                     (is-channel target)
+                                     (t sender-nick)))))))))
 
 (defun clatter-notify--on-invite (conn sender nick channel)
   "Notify when SENDER invites NICK to CHANNEL on CONN."
@@ -511,7 +520,10 @@ Returns a symbol indicating the reason: mention, dm, keyword, or nil."
 Only notices from the server (no user or host in SENDER) qualify."
   (unless (and (cadr sender) (caddr sender))
     (let* ((network (clatter-connection-network-id conn))
-           (buf (clatter-get-server-buffer network))
+           (channel-context (get-text-property 0 'clatter-channel-context text))
+           (buf (if channel-context
+                    (clatter-get-or-create-buffer network channel-context)
+                  (clatter-get-server-buffer network)))
            (is-current (and buf
                             (eq buf (window-buffer (selected-window)))
                             (frame-focus-state (window-frame (selected-window))))))

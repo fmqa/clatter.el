@@ -114,6 +114,12 @@ timestamp side.")
   "Face for muted reactions."
   :group 'clatter)
 
+(defface clatter-routed-nick
+  '((t :slant italic))
+  "Face for nicks on messages routed into a channel by the IRCv3
+channel-context client tag."
+  :group 'clatter)
+
 ;; --- Away indicator ---
 
 (defcustom clatter-away-indicator "@"
@@ -1175,7 +1181,10 @@ SERVER-TIME overrides the current time for the timestamp.  EXTRA-PROPS is
 an optional plist appended to the text properties otherwise passed to
 `clatter--insert-message' (used by `clatter-feed' to stash the source
 network/target for jump-back)."
-  (let* ((nick-face (clatter-hl-nick-face sender conn))
+  (let* ((routed-channel (get-text-property 0 'clatter-channel-context text))
+         (nick-face (if routed-channel
+                        'clatter-routed-nick
+                      (clatter-hl-nick-face sender conn)))
          (my-nick (clatter-connection-nick conn))
          (is-reply-to-me (get-text-property 0 'clatter-reply-to-me text))
          (is-mention (and my-nick
@@ -1221,11 +1230,14 @@ network/target for jump-back)."
                  (cond
                   ((eq 'action msg-type)
                    (clatter--format-nick-column
-                    (or action-indicator "") 'clatter-action sender))
+                    (or action-indicator "")
+                    (if routed-channel 'clatter-routed-nick 'clatter-action)
+                    sender))
                   ((eq 'notice msg-type)
                    (clatter--format-nick-column
                     (clatter--format-sender sender notice-format)
-                    'clatter-notice nil notice-format))
+                    (if routed-channel 'clatter-routed-nick 'clatter-notice)
+                    nil notice-format))
                   (t
                    (clatter--format-nick-column
                     (clatter--format-sender sender sender-format)
@@ -1281,7 +1293,10 @@ network/target for jump-back)."
           (cond
            ((eq 'action msg-type)
             (let ((formatted-sender (concat sender " ")))
-              (add-face-text-property 0 (length formatted-sender) 'clatter-action nil formatted-sender)
+              (add-face-text-property 0 (length formatted-sender)
+                                      (if routed-channel 'clatter-routed-nick
+                                        'clatter-action)
+                                      nil formatted-sender)
               (concat (or reply-line "") nick-col " " formatted-sender msg-text)))
            (t
             (concat (or reply-line "") nick-col " " msg-text))))
@@ -1291,6 +1306,8 @@ network/target for jump-back)."
                       'clatter-server-time server-time)))
     (when msgid
       (setq props (plist-put props 'clatter-msgid msgid)))
+    (when routed-channel
+      (setq props (plist-put props 'clatter-channel-context routed-channel)))
     (when self-echo-nonce
       (setq props (plist-put props 'clatter-self-echo-nonce self-echo-nonce)))
     (when extra-props
@@ -2928,10 +2945,12 @@ the buffer margin-width variables."
          (isupport (clatter-connection-isupport conn))
          (case-mapping (and isupport (gethash "CASEMAPPING" isupport)))
          (sender-nick (clatter-prefix-nick sender))
-         (buf-target (if (clatter-channel-name-p target)
-                         target
-                       (if (clatter-nick-equal-p target my-nick case-mapping)
-                           sender-nick target)))
+         (channel-context (get-text-property 0 'clatter-channel-context text))
+         (buf-target (cond
+                       ((clatter-channel-name-p target) target)
+                       (channel-context channel-context)
+                       (t (if (clatter-nick-equal-p target my-nick case-mapping)
+                              sender-nick target))))
          (buf (clatter-get-or-create-buffer network buf-target))
          (is-muted (clatter-muted-p sender network))
          (invisible (clatter-sender-invisibility sender network)))
@@ -2942,7 +2961,8 @@ the buffer margin-width variables."
                                                   server-time
                                                   (clatter-connection-dispatch-label conn)))
       (clatter-insert-privmsg buf sender-nick text conn server-time invisible))
-    (when (and (not (clatter-channel-name-p target))
+    (when (and (not channel-context)
+               (not (clatter-channel-name-p target))
                (clatter-nick-equal-p target my-nick case-mapping)
                (not (clatter-nick-equal-p sender-nick my-nick case-mapping)))
       (clatter-ui--display-received-query buf))
@@ -2960,10 +2980,12 @@ the buffer margin-width variables."
          (isupport (clatter-connection-isupport conn))
          (case-mapping (and isupport (gethash "CASEMAPPING" isupport)))
          (sender-nick (clatter-prefix-nick sender))
-         (buf-target (if (clatter-channel-name-p target)
-                         target
-                       (if (clatter-nick-equal-p target my-nick case-mapping)
-                           sender-nick target)))
+         (channel-context (get-text-property 0 'clatter-channel-context text))
+         (buf-target (cond
+                       ((clatter-channel-name-p target) target)
+                       (channel-context channel-context)
+                       (t (if (clatter-nick-equal-p target my-nick case-mapping)
+                              sender-nick target))))
          (buf (clatter-get-or-create-buffer network buf-target))
          (is-muted (clatter-muted-p sender network))
          (invisible (clatter-sender-invisibility sender network)))
@@ -2974,7 +2996,8 @@ the buffer margin-width variables."
                                                   server-time
                                                   (clatter-connection-dispatch-label conn)))
       (clatter-insert-action buf sender-nick text conn server-time invisible))
-    (when (and (not (clatter-channel-name-p target))
+    (when (and (not channel-context)
+               (not (clatter-channel-name-p target))
                (clatter-nick-equal-p target my-nick case-mapping)
                (not (clatter-nick-equal-p sender-nick my-nick case-mapping)))
       (clatter-ui--display-received-query buf))
@@ -2993,6 +3016,7 @@ the buffer margin-width variables."
          (case-mapping (and isupport (gethash "CASEMAPPING" isupport)))
          (real-sender-nick (clatter-prefix-nick sender))
          (sender-nick (or real-sender-nick "*"))
+         (channel-context (get-text-property 0 'clatter-channel-context text))
          ;; A NOTICE addressed to our own nick from a real user (a
          ;; nick!user@host prefix, not a bare server name) is a query NOTICE:
          ;; route it to (or create) the query buffer keyed by the sender's
@@ -3003,11 +3027,13 @@ the buffer margin-width variables."
          (to-me (and (not (clatter-channel-name-p target))
                      user-prefix-p
                      (clatter-nick-equal-p target my-nick case-mapping)))
-         (buf (if to-me
-                  (clatter-get-or-create-buffer network real-sender-nick)
-                (or (clatter-get-buffer network target)
-                    (clatter-get-server-buffer network)
-                    (clatter-get-or-create-buffer network "*server*" 'server))))
+         (buf (cond (channel-context
+                     (clatter-get-or-create-buffer network channel-context))
+                    (to-me
+                     (clatter-get-or-create-buffer network real-sender-nick))
+                    (t (or (clatter-get-buffer network target)
+                           (clatter-get-server-buffer network)
+                           (clatter-get-or-create-buffer network "*server*" 'server)))))
          (is-muted (clatter-muted-p sender network))
          (invisible (clatter-sender-invisibility sender network)))
     (clatter-ui-setup-buffer-if-needed buf)

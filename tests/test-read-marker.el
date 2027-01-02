@@ -55,6 +55,43 @@
         (when (buffer-live-p buf)
           (kill-buffer buf))))))
 
+(ert-deftest clatter-test-read-marker-routed-dm-tracks-channel-buffer ()
+  "A channel-context routed DM is recorded in the channel buffer, not a query."
+  (let ((conn (clatter-test-make-connection "testnet" "me"))
+        (time (encode-time 1 2 3 4 5 2026 t))
+        buf)
+    (unwind-protect
+        (progn
+          (clatter-read-marker--track-msgid
+           conn '("alice" nil nil) "me"
+           (propertize "hello" 'clatter-channel-context "#chan") time)
+          (should-not (clatter-get-buffer "testnet" "alice"))
+          (setq buf (clatter-get-buffer "testnet" "#chan"))
+          (should (buffer-live-p buf))
+          (with-current-buffer buf
+            (should (eq clatter--buffer-type 'channel))
+            (should (equal clatter-read-marker--local-msgid
+                           (clatter-test-read-marker--timestamp time)))))
+      (clatter-test-cleanup)
+      (when buf
+        (clatter-remove-buffer "testnet" "#chan")
+        (when (buffer-live-p buf)
+          (kill-buffer buf))))))
+
+(ert-deftest clatter-test-read-marker-routed-dm-ignore-mode ()
+  "In ignore mode a routed DM is not tracked and creates no buffer."
+  (let ((clatter-read-marker-routed-dms 'ignore)
+        (conn (clatter-test-make-connection "testnet" "me"))
+        (time (encode-time 1 2 3 4 5 2026 t)))
+    (unwind-protect
+        (progn
+          (clatter-read-marker--track-msgid
+           conn '("alice" nil nil) "me"
+           (propertize "hello" 'clatter-channel-context "#chan") time)
+          (should-not (clatter-get-buffer "testnet" "#chan"))
+          (should-not (clatter-get-buffer "testnet" "alice")))
+      (clatter-test-cleanup))))
+
 (ert-deftest clatter-test-read-marker-skips-typing-separator ()
   "Oldest-first visual marker lands on unread history, not typing row."
   (let ((clatter-message-order 'oldest-first)

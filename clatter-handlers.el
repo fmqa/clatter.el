@@ -416,6 +416,7 @@ unless DISCARD omits its construction."
               (react-emoji (or (clatter-get-parsed-tag parsed-tags "+draft/react")
                                (clatter-get-parsed-tag parsed-tags "draft/react")))
               (is-bot (assoc "bot" parsed-tags))
+              (channel-context (clatter-get-parsed-tag parsed-tags "+channel-context"))
               (reply-to (or (clatter-get-parsed-tag parsed-tags "+draft/reply")
                             (clatter-get-parsed-tag parsed-tags "+reply")
                             (clatter-get-parsed-tag parsed-tags "draft/reply")))
@@ -442,7 +443,7 @@ unless DISCARD omits its construction."
                     (= (aref raw-text (1- (length raw-text))) 1))
                (clatter--handle-ctcp conn parsed-prefix target raw-text status-prefix
                                     msgid server-time is-bot reply-to is-reply-to-me
-                                    batch-id)
+                                    batch-id channel-context)
              (let ((text (clatter--prepend-status-prefix status-prefix raw-text)))
                ;; Mark sender as bot if draft/bot tag present
                (when is-bot
@@ -455,6 +456,8 @@ unless DISCARD omits its construction."
                  (setq text (propertize text 'clatter-reply-to reply-to)))
                (when is-reply-to-me
                  (setq text (propertize text 'clatter-reply-to-me t)))
+               (when-let* ((ctx (clatter--channel-context-for target channel-context)))
+                 (setq text (propertize text 'clatter-channel-context ctx)))
                (cond
                 ;; Batched message
                 (batch-id
@@ -493,6 +496,7 @@ unless DISCARD omits its construction."
                   (server-time (clatter-get-parsed-server-time parsed-tags))
                   (msgid (clatter-get-parsed-tag parsed-tags "msgid"))
                   (is-bot (assoc "bot" parsed-tags))
+                  (channel-context (clatter-get-parsed-tag parsed-tags "+channel-context"))
                   (reply-to (or (clatter-get-parsed-tag parsed-tags "+draft/reply")
                                 (clatter-get-parsed-tag parsed-tags "+reply")
                                 (clatter-get-parsed-tag parsed-tags "draft/reply")))
@@ -518,6 +522,8 @@ unless DISCARD omits its construction."
                (setq text (propertize text 'clatter-reply-to reply-to)))
              (when is-reply-to-me
                (setq text (propertize text 'clatter-reply-to-me t)))
+             (when-let* ((ctx (clatter--channel-context-for target channel-context)))
+               (setq text (propertize text 'clatter-channel-context ctx)))
              (run-hook-with-args 'clatter-notice-hook
                                  conn parsed-prefix target text server-time)))))
 
@@ -862,15 +868,26 @@ unless DISCARD omits its construction."
 
 ;; --- CTCP Handling ---
 
+(defun clatter--channel-context-for (target channel-context)
+  "Return CHANNEL-CONTEXT if it applies to a message sent to TARGET.
+Per the IRCv3 channel-context spec, the tag only applies to private
+PRIVMSG and NOTICE messages, and only when its value is a valid channel
+name; it must be ignored otherwise."
+  (when (and channel-context
+             (not (clatter-channel-name-p target))
+             (clatter-valid-channel-name-p channel-context))
+    channel-context))
+
 (defun clatter--handle-ctcp (conn
                              sender target raw-text
                              &optional
                              status-prefix
-                             msgid server-time is-bot reply-to is-reply-to-me batch-id)
+                             msgid server-time is-bot reply-to is-reply-to-me
+                             batch-id channel-context)
   "Handle a CTCP request from SENDER to TARGET on CONN.
 RAW-TEXT is the raw CTCP text.  STATUS-PREFIX, MSGID, SERVER-TIME,
-IS-BOT, REPLY-TO, IS-REPLY-TO-ME and BATCH-ID carry the message
-context."
+IS-BOT, REPLY-TO, IS-REPLY-TO-ME, BATCH-ID and CHANNEL-CONTEXT carry
+the message context."
   (let* ((ctcp-content (substring raw-text 1 (1- (length raw-text))))
          (space-pos (cl-position ?\s ctcp-content))
          (ctcp-cmd (upcase (if space-pos
@@ -895,6 +912,8 @@ context."
            (setq text (propertize text 'clatter-reply-to reply-to)))
          (when is-reply-to-me
            (setq text (propertize text 'clatter-reply-to-me t)))
+         (when-let* ((ctx (clatter--channel-context-for target channel-context)))
+           (setq text (propertize text 'clatter-channel-context ctx)))
          (if batch-id
              (clatter--accumulate-batch conn batch-id sender-nick text server-time
                                         'action)

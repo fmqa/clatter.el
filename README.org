@@ -254,7 +254,7 @@ Every optional extra enabled at once, as a starting point to trim down:
 | SOCKS5 / Tor proxy, remote DNS, .onion               | =clatter-socks=        | =:proxy= / =:tor t= per network               |
 | soju bouncer fan-out, one buffer set per network     | =clatter-soju=         | =:bouncer t= + =clatter-soju-enabled= (on)    |
 | CHATHISTORY backlog; window-wide playback dividers   | =clatter-chathistory=  | =clatter-chathistory-enabled= (on)            |
-| Read markers (MARKREAD) synced across clients        | =clatter-read-marker=  | =clatter-read-marker-enabled= (on)            |
+| Read markers (MARKREAD) synced across clients        | =clatter-read-marker=  | =clatter-read-marker-enabled= (on), =clatter-read-marker-routed-dms= |
 | Mode-line activity tracking, unread counts, mentions | =clatter-track=        | =clatter-track-enabled= (on)                  |
 | Desktop notifications with per-channel rules         | =clatter-notify=       | =clatter-notify-enabled= (on)                 |
 | Nick colorization (theme faces) + clickable URLs     | =clatter-hl-nicks=     | =clatter-hl-nicks-enabled= (on)               |
@@ -265,6 +265,7 @@ Every optional extra enabled at once, as a starting point to trim down:
 | Non-destructive message suppression                  | =clatter-ui=           | =clatter-suppress-messages=, =/suppress=      |
 | Pals, fools and ignore lists (glob patterns)         | =clatter-pals=         | =clatter-pals=, =clatter-fools=, =/ignore=    |
 | Reply threads and emoji reactions (draft/react)      | =clatter-ui=           | always (=/reply=, =/react=)                   |
+| DMs routed into channels (+channel-context)          | =clatter-ui=           | always (=+channel-context= tag)               |
 | Server-wide WALLOPS messages in server buffer        | =clatter-ui=           | =clatter-wallops-prefix=, =clatter-notify-on-wallops= |
 | Channel list browser                                 | =clatter-list=         | =/list=                                       |
 | Channel ban list browser (sortable, unban on RET)    | =clatter-banlist=      | =/banlist=                                    |

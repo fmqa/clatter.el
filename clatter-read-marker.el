@@ -32,6 +32,22 @@ If nil, only syncs when you explicitly call `clatter-read-marker-mark'."
   :type 'boolean
   :group 'clatter)
 
+(defcustom clatter-read-marker-routed-dms 'display
+  "What read-marker target to use for channel-context-routed DMs.
+A private message routed into a channel by the IRCv3 +channel-context
+tag is stored on the server as a PM to its sender, but displayed in
+the channel.  This option picks which target read markers follow:
+
+`display'
+    Track in the channel buffer where the message is displayed, and
+    send MARKREAD for the channel (default; matches other IRC
+    clients such as WeeChat, The Lounge, goguma, and gamja).
+`ignore'
+    Do not track routed DMs for read markers at all."
+  :type '(choice (const :tag "Channel buffer" display)
+                 (const :tag "Ignore routed DMs" ignore))
+  :group 'clatter)
+
 ;; --- Faces ---
 
 (defface clatter-read-marker-line
@@ -134,31 +150,39 @@ PARAMS format: (target timestamp=TIMESTAMP)"
 
 ;; --- Track msgids ---
 
-(defun clatter-read-marker--target-buffer (conn sender target)
-  "Return the Clatter buffer for SENDER and TARGET on CONN."
+(defun clatter-read-marker--target-buffer (conn sender target text)
+  "Return the Clatter buffer to track read markers for SENDER to TARGET.
+TEXT carries the message's text properties.  A message routed into a
+channel by channel-context is tracked in the channel buffer, unless
+`clatter-read-marker-routed-dms' is `ignore'.  Other messages are
+tracked in their display buffer."
   (let* ((network (clatter-connection-network-id conn))
          (sender-nick (clatter-prefix-nick sender))
          (my-nick (clatter-connection-nick conn))
-         (is-channel (clatter-channel-name-p target))
-         (buffer-target (if is-channel
-                            target
-                          (if (string-equal-ignore-case target my-nick)
-                              sender-nick
-                            target))))
+         (channel-context (get-text-property 0 'clatter-channel-context text))
+         (buffer-target (cond
+                         (channel-context
+                          (unless (eq clatter-read-marker-routed-dms 'ignore)
+                            channel-context))
+                         ((clatter-channel-name-p target) target)
+                         ((string-equal-ignore-case target my-nick)
+                          sender-nick)
+                         (t target))))
     (and buffer-target
-         (clatter-get-or-create-buffer network buffer-target
-                                       (if is-channel 'channel 'query)))))
+         (clatter-get-or-create-buffer
+          network buffer-target
+          (if (clatter-channel-name-p buffer-target) 'channel 'query)))))
 
-(defun clatter-read-marker--track-msgid (conn sender target _text server-time)
+(defun clatter-read-marker--track-msgid (conn sender target text server-time)
   "Track the latest msgid from SENDER to TARGET on CONN for read markers.
 Uses SERVER-TIME as a proxy when msgid tags are not available."
   (when server-time
-    (let ((buf (clatter-read-marker--target-buffer conn sender target)))
+    (let* ((timestamp (format-time-string "%Y-%m-%dT%H:%M:%S.000Z"
+                                          server-time t))
+           (buf (clatter-read-marker--target-buffer conn sender target text)))
       (when buf
         (with-current-buffer buf
-          (setq-local clatter-read-marker--local-msgid
-                      (format-time-string "%Y-%m-%dT%H:%M:%S.000Z"
-                                          server-time t)))
+          (setq-local clatter-read-marker--local-msgid timestamp))
         (when (eq buf (window-buffer (selected-window)))
           (clatter-read-marker--mark-buffer-read buf))))))
 
